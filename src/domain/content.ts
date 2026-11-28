@@ -4,6 +4,7 @@ import { revalidateTag, unstable_cache } from "next/cache";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db, t } from "@/db";
 import type { MenuPrice } from "@/db/schema";
+import { viaCdn } from "@/lib/media-cdn";
 import { parseSections, type Section } from "./sections";
 
 export const TAGS = {
@@ -119,7 +120,7 @@ export const getMediaByIds = cache(async (ids: string[]): Promise<Map<string, Pu
     ["media", ...unique],
     { tags: [TAGS.media] },
   )();
-  return new Map(rows.map((r) => [r.id, r]));
+  return new Map(rows.map((r) => [r.id, { ...r, url: viaCdn(r.url), posterUrl: viaCdn(r.posterUrl) }]));
 });
 
 /** Every media id referenced by a list of sections (for one batched lookup). */
