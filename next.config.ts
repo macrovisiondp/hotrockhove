@@ -35,7 +35,7 @@ const nextConfig: NextConfig = {
       // Neon Object Storage endpoint (public_read bucket), injected by Neon.
       ...(process.env.AWS_ENDPOINT_URL_S3 ? [{ protocol: "https" as const, hostname: new URL(process.env.AWS_ENDPOINT_URL_S3).hostname }] : []),
     ],
-    localPatterns: [{ pathname: "/brand/**" }, { pathname: "/media/**" }],
+    localPatterns: [{ pathname: "/brand/**" }, { pathname: "/media/**" }, { pathname: "/media-cdn/**" }],
     formats: ["image/avif", "image/webp"],
   },
   async headers() {

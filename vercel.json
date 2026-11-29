@@ -1,5 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["iad1"],
-  "crons": [{ "path": "/api/cron/retention", "schedule": "30 3 * * *" }]
+  "crons": [{ "path": "/api/cron/retention", "schedule": "30 3 * * *" }],
+  "rewrites": [
+    {
+      "source": "/media-cdn/:path*",
+      "destination": "https://br-sweet-shape-b4lb4gsa.storage.c-6.us-east-2.aws.neon.tech/:path*"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/media-cdn/:path*",
+      "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "1" }]
+    }
+  ]
 }

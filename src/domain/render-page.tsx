@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { inArray } from "drizzle-orm";
 import { db, t } from "@/db";
 import { env } from "@/lib/env";
+import { viaCdn } from "@/lib/media-cdn";
 import { turnstileSiteKey } from "@/lib/turnstile";
 import { formatAddress, getSetting, type BusinessSettings } from "@/lib/settings";
 import { HomeSounds } from "@/components/site/home-sounds";
@@ -128,7 +129,7 @@ export async function PageContent({ page }: { page: Pick<PublicPage, "slug" | "t
       {needsTitle && <PageTitle title={page.title} />}
       <RenderSections sections={page.sections} ctx={ctx} />
       {slug === "" && features.homeSoundsEnabled && (features.sizzleSoundUrl || features.mooSoundUrl) && (
-        <HomeSounds sizzleUrl={features.sizzleSoundUrl} mooUrl={features.mooSoundUrl} />
+        <HomeSounds sizzleUrl={viaCdn(features.sizzleSoundUrl)} mooUrl={viaCdn(features.mooSoundUrl)} />
       )}
     </>
   );
