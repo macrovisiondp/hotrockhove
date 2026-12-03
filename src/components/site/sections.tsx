@@ -273,6 +273,15 @@ function PriceRow({ name, price, description, image }: { name: string; price: st
   );
 }
 
+/** A red, slightly rotated rubber stamp laid across a menu category heading. */
+function MenuStamp({ text }: { text: string }) {
+  return (
+    <span className="pointer-events-none absolute left-6 top-1/2 z-[1] -translate-y-1/2 -rotate-[7deg] select-none whitespace-nowrap rounded-[3px] border-[3px] border-double border-[#d63a2f] bg-ink-950/70 px-3 py-1 font-sans text-lg font-extrabold uppercase leading-none tracking-[0.16em] text-[#e0463b] shadow-[0_0_0_1px_rgba(214,58,47,0.35)] sm:text-xl">
+      {text}
+    </span>
+  );
+}
+
 function MenuHighlights({ s, ctx }: { s: SectionOf<"menuHighlights">; ctx: SectionContext }) {
   const featured = ctx.menu.flatMap((c) => c.items.filter((i) => i.featured));
   if (featured.length === 0) return null;
@@ -326,9 +335,13 @@ function FullMenu({ s, ctx, first }: { s: SectionOf<"menu">; ctx: SectionContext
               <section key={c.id} id={`cat-${c.id}`} aria-labelledby={`cat-h-${c.id}`} className="scroll-mt-[150px] border-b border-ink-800 py-14 last:border-b-0 lg:py-20">
                 <div className="grid gap-10 lg:grid-cols-[minmax(0,300px)_1fr] lg:gap-16">
                   <div>
-                    <h3 id={`cat-h-${c.id}`} className="text-sm font-semibold uppercase tracking-[0.24em] text-bronze">
-                      {c.name}
-                    </h3>
+                    <div className="relative">
+                      <h3 id={`cat-h-${c.id}`} className="text-sm font-semibold uppercase tracking-[0.24em] text-bronze">
+                        {c.name}
+                      </h3>
+                      {/* Rubber-stamp label across the heading, e.g. "Coming Soon" (set per category in the admin). */}
+                      {c.stamp && <MenuStamp text={c.stamp} />}
+                    </div>
                     {c.note && <p className="mt-3 text-[0.95rem] leading-relaxed text-stone">{c.note}</p>}
                   </div>
                   <div className="grid gap-x-14 gap-y-9 md:grid-cols-2">

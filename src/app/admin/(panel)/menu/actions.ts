@@ -21,16 +21,18 @@ export async function saveCategoryAction(_prev: ActionState, fd: FormData): Prom
     const id = str(fd, "id");
     const name = str(fd, "name");
     const note = str(fd, "note");
+    const stamp = str(fd, "stamp");
     const status = str(fd, "status") === "draft" ? "draft" : "published";
     if (!name || name.length > 80) return failure("Category name is required (max 80 characters).", { name: "Required" });
     if (note.length > 300) return failure("Note is too long.", { note: "Max 300 characters" });
+    if (stamp.length > 30) return failure("Stamp is too long.", { stamp: "Max 30 characters, e.g. Coming Soon" });
 
     if (id) {
       if (!uuid.safeParse(id).success) return failure("Unknown category.");
-      await db.update(t.menuCategories).set({ name, note, status }).where(eq(t.menuCategories.id, id));
+      await db.update(t.menuCategories).set({ name, note, stamp, status }).where(eq(t.menuCategories.id, id));
     } else {
       const [last] = await db.select({ s: t.menuCategories.sortOrder }).from(t.menuCategories).orderBy(desc(t.menuCategories.sortOrder)).limit(1);
-      await db.insert(t.menuCategories).values({ name, note, status, sortOrder: (last?.s ?? 0) + 10 });
+      await db.insert(t.menuCategories).values({ name, note, stamp, status, sortOrder: (last?.s ?? 0) + 10 });
     }
     invalidate("menu");
     await audit("menu.category_save", { actorUserId: user.id, entityType: "menu_category", entityId: id || undefined, metadata: { name } });

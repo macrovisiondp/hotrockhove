@@ -245,6 +245,8 @@ export const menuCategories = pgTable("menu_categories", {
   name: text("name").notNull(),
   /** Short note shown under the category heading, e.g. "All are served with steak chips…". */
   note: text("note").notNull().default(""),
+  /** Optional red stamp across the heading, e.g. "Coming Soon". Empty = no stamp. */
+  stamp: text("stamp").notNull().default(""),
   sortOrder: integer("sort_order").notNull().default(0),
   status: publishStatus("status").notNull().default("published"),
   ...timestamps,

@@ -1,0 +1,1 @@
+ALTER TABLE "menu_categories" ADD COLUMN "stamp" text DEFAULT '' NOT NULL;

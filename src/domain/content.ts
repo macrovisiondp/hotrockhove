@@ -147,7 +147,8 @@ export type PublicMenuItem = {
   imageId: string | null;
   featured: boolean;
 };
-export type PublicMenuCategory = { id: string; name: string; note: string; items: PublicMenuItem[] };
+/** stamp: optional red stamp across the heading, e.g. "Coming Soon". */
+export type PublicMenuCategory = { id: string; name: string; note: string; stamp: string; items: PublicMenuItem[] };
 
 /** "£10.99", "330ml £3.00 · 750ml £4.50"; falls back to the exact source text when a price couldn't be read. */
 export function formatPrices(prices: MenuPrice[], sourcePriceText: string): string {
@@ -175,6 +176,7 @@ export const getMenu = unstable_cache(
         id: c.id,
         name: c.name,
         note: c.note,
+        stamp: c.stamp,
         items: items
           .filter((i) => i.categoryId === c.id)
           .map((i) => ({

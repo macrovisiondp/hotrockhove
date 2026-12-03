@@ -118,6 +118,7 @@ export default async function MenuAdmin({ searchParams }: PageProps<"/admin/menu
                       <div className="grid gap-3 md:grid-cols-[1fr_2fr_160px]">
                         <TextInput name="name" label="Name" defaultValue={c.name} required />
                         <TextInput name="note" label="Note under the heading" defaultValue={c.note} />
+                        <TextInput name="stamp" label="Stamp (optional)" defaultValue={c.stamp} maxLength={30} placeholder="e.g. Coming Soon" hint="Shown as a red stamp across the heading. Leave empty for none." />
                         <Select name="status" label="Visibility" defaultValue={c.status} options={[{ value: "published", label: "Shown" }, { value: "draft", label: "Hidden" }]} />
                       </div>
                     </ActionForm>
