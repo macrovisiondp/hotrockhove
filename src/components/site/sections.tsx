@@ -256,28 +256,33 @@ function PriceRow({ name, price, description, image }: { name: string; price: st
       </div>
     );
   }
+  // Several labelled sizes ("Standard £15.00 · Daisy's Steak Club £13.50", "330ml £3.00 · 750ml £4.50")
+  // go on their own line under the dish name, starting at the same left edge, so they never squeeze it.
+  const sizes = price ? price.split(" · ") : [];
+  const stacked = sizes.length > 1;
   return (
     <div>
-      {/* Long prices (e.g. "Standard £15.00 · Daisy's Steak Club £13.50") wrap onto their own line,
-          right-aligned, instead of squeezing the dish name on narrow screens. */}
-      <div className="flex flex-wrap items-baseline gap-x-3">
+      <div className="flex items-baseline gap-3">
         <h4 className="display text-[1.45rem] leading-tight text-bone">{name}</h4>
-        {/* The dotted leader only makes sense when it leads to a price (e.g. not for "20% off" specials). */}
-        {price && (
+        {/* The dotted leader only makes sense when it leads to a price on the same line. */}
+        {price && !stacked && (
           <>
             <span aria-hidden className="mb-1.5 min-w-6 flex-1 border-b border-dotted border-ink-600" />
-            <span className="ml-auto max-w-full text-right font-medium tabular-nums text-bronze">
-              {/* Keep each "label + amount" together so lines only break between sizes. */}
-              {price.split(" · ").map((part, i) => (
-                <span key={i} className="whitespace-nowrap">
-                  {i > 0 && " · "}
-                  {part}
-                </span>
-              ))}
-            </span>
+            <span className="shrink-0 font-medium tabular-nums text-bronze">{price}</span>
           </>
         )}
       </div>
+      {stacked && (
+        <p className="mt-1 font-medium tabular-nums text-bronze">
+          {/* Keep each "label + amount" together so lines only break between sizes. */}
+          {sizes.map((part, i) => (
+            <span key={i} className="whitespace-nowrap">
+              {i > 0 && " · "}
+              {part}
+            </span>
+          ))}
+        </p>
+      )}
       {description && <p className="mt-1.5 max-w-[56ch] text-[0.95rem] leading-relaxed text-stone">{description}</p>}
     </div>
   );
