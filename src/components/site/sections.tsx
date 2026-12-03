@@ -258,13 +258,23 @@ function PriceRow({ name, price, description, image }: { name: string; price: st
   }
   return (
     <div>
-      <div className="flex items-baseline gap-3">
+      {/* Long prices (e.g. "Standard £15.00 · Daisy's Steak Club £13.50") wrap onto their own line,
+          right-aligned, instead of squeezing the dish name on narrow screens. */}
+      <div className="flex flex-wrap items-baseline gap-x-3">
         <h4 className="display text-[1.45rem] leading-tight text-bone">{name}</h4>
         {/* The dotted leader only makes sense when it leads to a price (e.g. not for "20% off" specials). */}
         {price && (
           <>
             <span aria-hidden className="mb-1.5 min-w-6 flex-1 border-b border-dotted border-ink-600" />
-            <span className="shrink-0 font-medium tabular-nums text-bronze">{price}</span>
+            <span className="ml-auto max-w-full text-right font-medium tabular-nums text-bronze">
+              {/* Keep each "label + amount" together so lines only break between sizes. */}
+              {price.split(" · ").map((part, i) => (
+                <span key={i} className="whitespace-nowrap">
+                  {i > 0 && " · "}
+                  {part}
+                </span>
+              ))}
+            </span>
           </>
         )}
       </div>
@@ -335,9 +345,9 @@ function FullMenu({ s, ctx, first }: { s: SectionOf<"menu">; ctx: SectionContext
               <section key={c.id} id={`cat-${c.id}`} aria-labelledby={`cat-h-${c.id}`} className="scroll-mt-[150px] border-b border-ink-800 py-14 last:border-b-0 lg:py-20">
                 <div className="grid gap-10 lg:grid-cols-[minmax(0,300px)_1fr] lg:gap-16">
                   <div>
-                    {/* A stamped category (e.g. "Coming Soon", set in the admin) keeps its heading fully readable
-                        and gets a red rubber-stamp label right beside it. */}
-                    <div className={c.stamp ? "flex flex-wrap items-center gap-x-4 gap-y-3" : undefined}>
+                    {/* A stamped category (e.g. "Coming Soon", set in the admin) gets a red rubber-stamp label
+                        above its heading, and the heading is shown large so it stays the most readable thing. */}
+                    <div className={c.stamp ? "flex flex-col-reverse items-start gap-3" : undefined}>
                       <h3
                         id={`cat-h-${c.id}`}
                         className={
