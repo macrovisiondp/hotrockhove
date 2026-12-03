@@ -260,8 +260,13 @@ function PriceRow({ name, price, description, image }: { name: string; price: st
     <div>
       <div className="flex items-baseline gap-3">
         <h4 className="display text-[1.45rem] leading-tight text-bone">{name}</h4>
-        <span aria-hidden className="mb-1.5 min-w-6 flex-1 border-b border-dotted border-ink-600" />
-        <span className="shrink-0 font-medium tabular-nums text-bronze">{price}</span>
+        {/* The dotted leader only makes sense when it leads to a price (e.g. not for "20% off" specials). */}
+        {price && (
+          <>
+            <span aria-hidden className="mb-1.5 min-w-6 flex-1 border-b border-dotted border-ink-600" />
+            <span className="shrink-0 font-medium tabular-nums text-bronze">{price}</span>
+          </>
+        )}
       </div>
       {description && <p className="mt-1.5 max-w-[56ch] text-[0.95rem] leading-relaxed text-stone">{description}</p>}
     </div>
