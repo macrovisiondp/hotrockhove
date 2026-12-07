@@ -1,0 +1,2 @@
+ALTER TABLE "marketing_campaigns" ADD COLUMN IF NOT EXISTS "format" text DEFAULT 'standard' NOT NULL;--> statement-breakpoint
+ALTER TABLE "marketing_campaigns" ADD COLUMN IF NOT EXISTS "html" text DEFAULT '' NOT NULL;
