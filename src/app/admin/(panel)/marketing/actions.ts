@@ -138,7 +138,8 @@ export async function createCampaignAction(fd: FormData): Promise<void> {
       name: channel === "email" ? "New email" : "New text message",
       subject: channel === "email" ? `News from ${business.name}` : "",
       body: "",
-      audience: { newsletter: channel === "email", contacts: true },
+      // Texts start addressed to everyone who agreed to texts (uploaded contacts and sign-up forms).
+      audience: channel === "email" ? { newsletter: true, contacts: true } : { all: true, newsletter: false, contacts: true },
       createdById: user.id,
     })
     .returning({ id: t.marketingCampaigns.id });
@@ -153,15 +154,14 @@ const draftSchema = z.object({
   ctaUrl: z.union([z.literal(""), z.string().trim().url("Enter a full link starting https://").startsWith("https://", "Use an https:// link")]),
 });
 
-/** Read the "Send to" choices. Email can use every list; texts go to contacts with a mobile number. */
+/** Read the "Send to" choices. Texts have the same lists as email apart from the newsletter (it has no phone numbers). */
 function audienceFrom(fd: FormData, channel: "email" | "sms"): Audience {
-  if (channel === "sms") return { newsletter: false, contacts: bool(fd, "audienceContacts") };
   const pick = (name: string) => [...new Set(fd.getAll(name).filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 200))];
   const all = bool(fd, "audienceAll");
   const contacts = all || bool(fd, "audienceContacts");
   return {
     all,
-    newsletter: all || bool(fd, "audienceNewsletter"),
+    newsletter: channel === "email" && (all || bool(fd, "audienceNewsletter")),
     contacts,
     contactSources: contacts ? [] : pick("audienceSource"),
     forms: all ? [] : pick("audienceForm"),

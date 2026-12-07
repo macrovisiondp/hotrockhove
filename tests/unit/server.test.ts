@@ -203,6 +203,10 @@ test("marketing: phone numbers become E.164 (UK by default); junk is rejected", 
   assert.equal(normalisePhone("+1 415 555 2671"), "+14155552671");
   assert.equal(normalisePhone("12345"), null);
   assert.equal(normalisePhone("+44 7700 9001"), null);
+  // UK mobile with the leading 0 missing (typed that way on the Fan Club form, or stripped by a spreadsheet).
+  assert.equal(normalisePhone("7700 900123"), "+447700900123");
+  assert.equal(normalisePhone("7700900123"), "+447700900123");
+  assert.equal(normalisePhone("1273 569060"), null, "only mobiles are guessed; a landline needs its 0");
   assert.equal(normaliseEmail(" Jane@Example.COM "), "jane@example.com");
   assert.equal(normaliseEmail("not an email"), null);
 });

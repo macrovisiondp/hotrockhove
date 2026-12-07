@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, t } from "@/db";
 import { byteSize, extractLinks, GMAIL_CLIP_BYTES, htmlProblems, personalise, relativeImages } from "@/domain/email-html";
-import { campaignProblem, channelProblem, emailAudience, emailLists, smsAudience, type BatchResult } from "@/domain/marketing";
+import { audienceLists, campaignAudience, campaignProblem, channelProblem, type BatchResult } from "@/domain/marketing";
 import { FormatSwitch } from "@/components/admin/format-switch";
 import { can } from "@/lib/rbac";
 import { requirePermission } from "@/lib/session";
@@ -62,10 +62,10 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   /* ---------------------------------------------------------------- draft */
   if (c.status === "draft") {
     const [recipients, problem, twilio, lists] = await Promise.all([
-      isEmail ? emailAudience(c.audience) : smsAudience(),
+      campaignAudience(c),
       channelProblem(c.channel),
       getSettingFresh("twilio"),
-      isEmail ? emailLists() : null,
+      audienceLists(c.channel),
     ]);
     const notReady = campaignProblem(c);
     const ready = !notReady;
@@ -184,34 +184,28 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
               )}
               <fieldset className="space-y-2">
                 <legend className="mb-1 text-sm font-medium">Send to</legend>
-                {lists ? (
-                  <>
-                    <Toggle
-                      name="audienceAll"
-                      label="Everyone on every list below"
-                      hint="Includes lists added later. Each person gets it once, and anyone who unsubscribed is left out."
-                      defaultChecked={aud.all}
-                    />
-                    <p className="pt-1 text-xs font-medium uppercase tracking-wide text-[#78736b]">Or choose lists</p>
-                    {checkbox("audienceNewsletter", "on", lists.newsletter.label, lists.newsletter.count, !aud.all && aud.newsletter)}
-                    {lists.forms.map((f) => checkbox("audienceForm", f.id, f.label, f.count, !aud.all && selectedForms.has(f.id)))}
-                    {checkbox("audienceContacts", "on", lists.contacts.label, lists.contacts.count, !aud.all && aud.contacts)}
-                    {lists.sources.length > 1 && (
-                      <div className="ml-6 space-y-2 border-l border-[#e2ddd5] pl-4">
-                        <p className="text-xs text-[#78736b]">…or only some uploaded lists:</p>
-                        {lists.sources.map((s) => checkbox("audienceSource", s.id, s.label, s.count, !aud.all && !aud.contacts && selectedSources.has(s.id)))}
-                      </div>
-                    )}
-                    <p className="pt-1 text-xs">
-                      <Link href="/admin/marketing/contacts" className="underline">
-                        Upload more contacts
-                      </Link>{" "}
-                      <span className="text-[#78736b]">(CSV file or pasted list). Save this campaign first so nothing is lost.</span>
-                    </p>
-                  </>
-                ) : (
-                  <Toggle name="audienceContacts" label="Contacts with a mobile number" defaultChecked={aud.contacts} />
+                <Toggle
+                  name="audienceAll"
+                  label="Everyone on every list below"
+                  hint="Includes lists added later. Each person gets it once, and anyone who unsubscribed is left out."
+                  defaultChecked={aud.all}
+                />
+                <p className="pt-1 text-xs font-medium uppercase tracking-wide text-[#78736b]">Or choose lists</p>
+                {lists.newsletter && checkbox("audienceNewsletter", "on", lists.newsletter.label, lists.newsletter.count, !aud.all && aud.newsletter)}
+                {lists.forms.map((f) => checkbox("audienceForm", f.id, f.label, f.count, !aud.all && selectedForms.has(f.id)))}
+                {checkbox("audienceContacts", "on", lists.contacts.label, lists.contacts.count, !aud.all && aud.contacts)}
+                {lists.sources.length > 1 && (
+                  <div className="ml-6 space-y-2 border-l border-[#e2ddd5] pl-4">
+                    <p className="text-xs text-[#78736b]">…or only some uploaded lists:</p>
+                    {lists.sources.map((s) => checkbox("audienceSource", s.id, s.label, s.count, !aud.all && !aud.contacts && selectedSources.has(s.id)))}
+                  </div>
                 )}
+                <p className="pt-1 text-xs">
+                  <Link href="/admin/marketing/contacts" className="underline">
+                    Upload more contacts
+                  </Link>{" "}
+                  <span className="text-[#78736b]">(CSV file or pasted list). Save this campaign first so nothing is lost.</span>
+                </p>
               </fieldset>
             </ActionForm>
           </Card>
