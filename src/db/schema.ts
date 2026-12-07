@@ -443,8 +443,15 @@ export const marketingCampaigns = pgTable(
     /** Optional button in emails. */
     ctaLabel: text("cta_label").notNull().default(""),
     ctaUrl: text("cta_url").notNull().default(""),
-    /** Which lists to send to. */
-    audience: jsonb("audience").$type<{ newsletter: boolean; contacts: boolean }>().notNull().default({ newsletter: true, contacts: true }),
+    /** Email only: "standard" uses subject/body/button in the site's design; "html" sends `html` as pasted. */
+    format: text("format").$type<"standard" | "html">().notNull().default("standard"),
+    /** Email only, format "html": the complete email, cleaned, links edited in the admin. */
+    html: text("html").notNull().default(""),
+    /** Which lists to send to. See Audience in src/domain/marketing.ts. */
+    audience: jsonb("audience")
+      .$type<{ newsletter: boolean; contacts: boolean; all?: boolean; contactSources?: string[]; forms?: string[] }>()
+      .notNull()
+      .default({ newsletter: true, contacts: true }),
     status: campaignStatus("status").notNull().default("draft"),
     total: integer("total").notNull().default(0),
     sent: integer("sent").notNull().default(0),

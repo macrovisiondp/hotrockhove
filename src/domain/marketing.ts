@@ -6,6 +6,8 @@ import { hashIdentifier } from "@/lib/crypto";
 import { buildProvider, EmailNotConfiguredError } from "@/lib/email/providers";
 import { getEmailBrand } from "@/lib/email/brand";
 import { layout } from "@/lib/email/templates";
+import { htmlProblems, htmlToText, personalise } from "./email-html";
+import { parseFields } from "./forms/fields";
 import { env } from "@/lib/env";
 import { formatAddress, getSettingFresh, revealSecret } from "@/lib/settings";
 import { sendSms, twilioReady } from "@/lib/sms/twilio";
@@ -199,6 +201,12 @@ export async function unsubscribeEmail(email: string): Promise<void> {
     .set({ status: "unsubscribed", unsubscribedAt: now })
     .where(eq(t.newsletterSubscribers.email, email));
   await db.update(t.marketingContacts).set({ emailStatus: "unsubscribed", unsubscribedAt: now }).where(eq(t.marketingContacts.email, email));
+  // People who are only on a sign-up form (e.g. Daisy Fan Club) have no row above: record the opt-out
+  // as an unsubscribed contact so every audience, forms included, leaves them out from now on.
+  await db
+    .insert(t.marketingContacts)
+    .values({ email, emailStatus: "unsubscribed", unsubscribedAt: now, source: "unsubscribe link", consentNote: "Opted out by email link" })
+    .onConflictDoNothing();
 }
 
 /** STOP / START replies to marketing texts. */
@@ -215,7 +223,88 @@ export async function setSmsConsent(phone: string, subscribed: boolean): Promise
 /* Audiences                                                                  */
 /* -------------------------------------------------------------------------- */
 
-export type Audience = { newsletter: boolean; contacts: boolean };
+/**
+ * Who an email campaign goes to (stored as JSON on the campaign; older rows only have
+ * newsletter/contacts). `all` means every list, including lists added later.
+ * `contacts` = every uploaded contact; otherwise `contactSources` picks upload batches.
+ * `forms` = sign-up forms whose people ticked the marketing consent box.
+ */
+export type Audience = { newsletter: boolean; contacts: boolean; all?: boolean; contactSources?: string[]; forms?: string[] };
+
+/** A website form's field that records marketing consent (a checkbox with this name). */
+export const CONSENT_FIELD = "marketing_consent";
+
+export type ConsentForm = { key: string; name: string; emailField: string };
+
+/** Forms that collect an email address and a marketing consent tick box, such as Daisy's Fan Club. */
+export async function consentForms(): Promise<ConsentForm[]> {
+  const rows = await db.select({ key: t.forms.key, name: t.forms.name, fields: t.forms.fields }).from(t.forms);
+  const out: ConsentForm[] = [];
+  for (const r of rows) {
+    const fields = parseFields(r.fields);
+    const email = fields.find((f) => f.type === "email");
+    if (email && fields.some((f) => f.name === CONSENT_FIELD && f.type === "checkbox")) out.push({ key: r.key, name: r.name, emailField: email.name });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function consented(v: string | boolean | undefined): boolean {
+  return v === true || v === "true" || v === "on" || v === "yes";
+}
+
+/** Emails from submissions of these forms where the person ticked marketing consent. */
+async function formEmails(keys: string[], forms: ConsentForm[]): Promise<Map<string, Set<string>>> {
+  const byForm = new Map<string, Set<string>>();
+  const wanted = forms.filter((f) => keys.includes(f.key));
+  if (!wanted.length) return byForm;
+  const rows = await db
+    .select({ key: t.formSubmissions.formKey, data: t.formSubmissions.data })
+    .from(t.formSubmissions)
+    .where(inArray(t.formSubmissions.formKey, wanted.map((f) => f.key)));
+  for (const f of wanted) byForm.set(f.key, new Set());
+  for (const r of rows) {
+    const f = wanted.find((x) => x.key === r.key)!;
+    const raw = r.data?.[f.emailField];
+    const email = typeof raw === "string" ? normaliseEmail(raw) : null;
+    if (email && consented(r.data?.[CONSENT_FIELD])) byForm.get(f.key)!.add(email);
+  }
+  return byForm;
+}
+
+/** Upload batches ("upload:file.csv", "pasted list", "manual") with how many subscribed emails each holds. */
+export async function contactSources(): Promise<{ source: string; count: number }[]> {
+  const rows = await db
+    .select({ source: t.marketingContacts.source, count: sql<number>`count(*)::int` })
+    .from(t.marketingContacts)
+    .where(and(eq(t.marketingContacts.emailStatus, "subscribed"), isNotNull(t.marketingContacts.email)))
+    .groupBy(t.marketingContacts.source)
+    .orderBy(t.marketingContacts.source);
+  return rows;
+}
+
+/** Friendly name for an upload batch. */
+export function sourceLabel(source: string): string {
+  if (source.startsWith("upload:")) return `Uploaded file: ${source.slice(7)}`;
+  if (source === "manual") return "Added one by one";
+  if (source === "pasted list") return "Pasted lists";
+  return source || "Other";
+}
+
+export type AudienceList = { id: string; label: string; count: number };
+
+/** Every email list with its size after opt-outs, for the campaign screen. */
+export async function emailLists(): Promise<{ newsletter: AudienceList; forms: AudienceList[]; contacts: AudienceList; sources: AudienceList[] }> {
+  const [suppressed, forms, sources] = await Promise.all([emailSuppressions(), consentForms(), contactSources()]);
+  const size = (emails: Iterable<string>) => [...emails].filter((e) => !suppressed.has(e)).length;
+  const subs = await db.select({ e: t.newsletterSubscribers.email }).from(t.newsletterSubscribers).where(eq(t.newsletterSubscribers.status, "subscribed"));
+  const fromForms = await formEmails(forms.map((f) => f.key), forms);
+  return {
+    newsletter: { id: "newsletter", label: "Newsletter subscribers (signed up on the website)", count: size(subs.map((r) => r.e)) },
+    forms: forms.map((f) => ({ id: f.key, label: `${f.name} (ticked “receive offers”)`, count: size(fromForms.get(f.key) ?? []) })),
+    contacts: { id: "contacts", label: "All uploaded contacts with an email address", count: sources.reduce((n, s) => n + s.count, 0) },
+    sources: sources.map((s) => ({ id: s.source, label: sourceLabel(s.source), count: s.count })),
+  };
+}
 
 /** Everyone who opted out of email anywhere is excluded everywhere. */
 async function emailSuppressions(): Promise<Set<string>> {
@@ -229,16 +318,29 @@ async function emailSuppressions(): Promise<Set<string>> {
 
 export async function emailAudience(aud: Audience): Promise<string[]> {
   const out = new Set<string>();
-  if (aud.newsletter) {
+  if (aud.all || aud.newsletter) {
     const subs = await db.select({ e: t.newsletterSubscribers.email }).from(t.newsletterSubscribers).where(eq(t.newsletterSubscribers.status, "subscribed"));
     subs.forEach((r) => out.add(r.e));
   }
-  if (aud.contacts) {
+  const sources = aud.all || aud.contacts ? null : (aud.contactSources ?? []);
+  if (sources === null || sources.length) {
     const cs = await db
       .select({ e: t.marketingContacts.email })
       .from(t.marketingContacts)
-      .where(and(eq(t.marketingContacts.emailStatus, "subscribed"), isNotNull(t.marketingContacts.email)));
+      .where(
+        and(
+          eq(t.marketingContacts.emailStatus, "subscribed"),
+          isNotNull(t.marketingContacts.email),
+          sources === null ? undefined : inArray(t.marketingContacts.source, sources),
+        ),
+      );
     cs.forEach((r) => r.e && out.add(r.e));
+  }
+  const formKeys = aud.all ? null : (aud.forms ?? []);
+  if (formKeys === null || formKeys.length) {
+    const forms = await consentForms();
+    const byForm = await formEmails(formKeys ?? forms.map((f) => f.key), forms);
+    for (const set of byForm.values()) set.forEach((e) => out.add(e));
   }
   const suppressed = await emailSuppressions();
   return [...out].filter((e) => !suppressed.has(e)).sort();
@@ -258,7 +360,18 @@ export async function smsAudience(): Promise<string[]> {
 
 type Campaign = typeof t.marketingCampaigns.$inferSelect;
 
-export async function renderCampaignEmail(c: Pick<Campaign, "subject" | "body" | "ctaLabel" | "ctaUrl">, email: string) {
+/** What stops a draft from being sent, in plain words; null when it's ready. */
+export function campaignProblem(c: Pick<Campaign, "channel" | "subject" | "body" | "format" | "html">): string | null {
+  if (c.channel === "email" && !c.subject.trim()) return "Add a subject line.";
+  if (c.channel === "email" && c.format === "html") return htmlProblems(c.html)[0] ?? null;
+  return c.body.trim() ? null : "Write the message first.";
+}
+
+export async function renderCampaignEmail(c: Pick<Campaign, "subject" | "body" | "ctaLabel" | "ctaUrl" | "format" | "html">, email: string) {
+  if (c.format === "html") {
+    const html = personalise(c.html, unsubscribeUrl(email));
+    return { html, text: htmlToText(html) };
+  }
   const [business, brand] = await Promise.all([getSettingFresh("business"), getEmailBrand()]);
   const address = formatAddress(business);
   return layout({

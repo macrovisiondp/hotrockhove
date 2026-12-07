@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -9,10 +10,23 @@ import { bool, failure, guarded, str, success, zodFailure, type ActionState } fr
 import { buildProvider } from "@/lib/email/providers";
 import { RATE_LIMITS, rateLimit } from "@/lib/rate-limit";
 import { assertPermission } from "@/lib/session";
-import { getSettingFresh } from "@/lib/settings";
+import { formatAddress, getSettingFresh } from "@/lib/settings";
 import { sendSms } from "@/lib/sms/twilio";
 import {
+  applyLinks,
+  byteSize,
+  ensureUnsubscribe,
+  extractLinks,
+  htmlProblems,
+  linkNeedsValue,
+  MAX_HTML_BYTES,
+  sanitizeEmailHtml,
+  validLinkTarget,
+} from "@/domain/email-html";
+import {
+  campaignProblem,
   channelProblem,
+  type Audience,
   importContacts,
   normaliseEmail,
   normalisePhone,
@@ -134,10 +148,52 @@ export async function createCampaignAction(fd: FormData): Promise<void> {
 const draftSchema = z.object({
   name: z.string().trim().min(1, "Give the campaign a name").max(120),
   subject: z.string().trim().max(150),
-  body: z.string().trim().min(1, "Write the message").max(10000),
+  body: z.string().trim().max(10000),
   ctaLabel: z.string().trim().max(40),
   ctaUrl: z.union([z.literal(""), z.string().trim().url("Enter a full link starting https://").startsWith("https://", "Use an https:// link")]),
 });
+
+/** Read the "Send to" choices. Email can use every list; texts go to contacts with a mobile number. */
+function audienceFrom(fd: FormData, channel: "email" | "sms"): Audience {
+  if (channel === "sms") return { newsletter: false, contacts: bool(fd, "audienceContacts") };
+  const pick = (name: string) => [...new Set(fd.getAll(name).filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 200))];
+  const all = bool(fd, "audienceAll");
+  const contacts = all || bool(fd, "audienceContacts");
+  return {
+    all,
+    newsletter: all || bool(fd, "audienceNewsletter"),
+    contacts,
+    contactSources: contacts ? [] : pick("audienceSource"),
+    forms: all ? [] : pick("audienceForm"),
+  };
+}
+
+function audienceChosen(a: Audience): boolean {
+  return Boolean(a.all || a.newsletter || a.contacts || a.contactSources?.length || a.forms?.length);
+}
+
+/**
+ * The HTML to store. A newly pasted file is cleaned and given an unsubscribe link if it lacks one;
+ * when the HTML is unchanged, the link boxes shown under it are applied.
+ */
+async function htmlFrom(fd: FormData, saved: string): Promise<{ html: string; changed: boolean; error?: string }> {
+  const pasted = (fd.get("html") as string | null) ?? "";
+  if (byteSize(pasted) > MAX_HTML_BYTES) return { html: saved, changed: false, error: "That HTML is over 300 KB. Make it smaller (large images belong on the web, not inside the file)." };
+  const cleaned = pasted.trim() ? sanitizeEmailHtml(pasted) : "";
+  if (cleaned !== saved) {
+    if (!cleaned) return { html: "", changed: true };
+    const business = await getSettingFresh("business");
+    const address = formatAddress(business);
+    const footer = `You're receiving this because you signed up for news and offers from ${business.name}.${address ? ` ${business.name}, ${address}.` : ""}`;
+    return { html: ensureUnsubscribe(cleaned, footer), changed: true };
+  }
+  const edits = new Map<number, string>();
+  for (const l of extractLinks(saved)) {
+    const v = fd.get(`link_${l.index}`);
+    if (typeof v === "string" && v.trim() !== l.href) edits.set(l.index, v.trim());
+  }
+  return { html: edits.size ? applyLinks(saved, edits) : saved, changed: false };
+}
 
 async function draftFor(id: string) {
   if (!uuid.safeParse(id).success) return null;
@@ -150,15 +206,33 @@ export async function saveCampaignAction(_prev: ActionState, fd: FormData): Prom
     const c = await draftFor(str(fd, "id"));
     if (!c) return failure("Campaign not found.");
     if (c.status !== "draft") return failure("This campaign has already been sent.");
+    const format = c.channel === "email" && str(fd, "format") === "html" ? "html" : "standard";
     const parsed = draftSchema.safeParse({ name: str(fd, "name"), subject: str(fd, "subject"), body: str(fd, "body"), ctaLabel: str(fd, "ctaLabel"), ctaUrl: str(fd, "ctaUrl") });
     if (!parsed.success) return zodFailure(parsed.error);
     if (c.channel === "email" && !parsed.data.subject) return failure("Add a subject line.", { subject: "Required" });
+    if (format === "standard" && !parsed.data.body) return failure("Write the message.", { body: "Write the message" });
     if (c.channel === "sms" && parsed.data.body.length > 900) return failure("Keep texts under 900 characters.", { body: "Too long" });
-    const audience = { newsletter: c.channel === "email" && bool(fd, "audienceNewsletter"), contacts: bool(fd, "audienceContacts") };
-    if (!audience.newsletter && !audience.contacts) return failure("Choose who to send it to.");
-    await db.update(t.marketingCampaigns).set({ ...parsed.data, audience }).where(eq(t.marketingCampaigns.id, c.id));
-    await audit("settings.update", { actorUserId: user.id, entityType: "marketing", entityId: c.id, metadata: { saved: true } });
-    return success("Saved.");
+    const audience = audienceFrom(fd, c.channel);
+    if (!audienceChosen(audience)) return failure("Choose who to send it to.");
+
+    let html = c.html;
+    let message = "Saved.";
+    if (format === "html") {
+      const r = await htmlFrom(fd, c.html);
+      if (r.error) return failure(r.error, { html: "Too large" });
+      html = r.html;
+      if (!html) return failure("Paste the email's HTML.", { html: "Required" });
+      const bad = extractLinks(html).find((l) => !linkNeedsValue(l.href) && !validLinkTarget(l.href));
+      if (!r.changed && bad) return failure(`“${bad.text}” needs a full link starting https:// (or mailto: / tel:).`, { [`link_${bad.index}`]: "Use a full https:// link" });
+      const todo = htmlProblems(html);
+      message = r.changed ? (todo.length ? `Saved. Next: ${todo[0]}` : "Saved. Check the links and the preview below.") : todo.length ? `Saved. Still to do: ${todo[0]}` : "Saved.";
+    }
+
+    await db.update(t.marketingCampaigns).set({ ...parsed.data, format, html, audience }).where(eq(t.marketingCampaigns.id, c.id));
+    await audit("settings.update", { actorUserId: user.id, entityType: "marketing", entityId: c.id, metadata: { saved: true, format } });
+    // Show the new links, preview and recipient count straight away.
+    revalidatePath(`/admin/marketing/${c.id}`);
+    return success(message);
   });
 }
 
@@ -173,6 +247,8 @@ export async function sendCampaignTestAction(_prev: ActionState, fd: FormData): 
     if (c.channel === "email") {
       const to = normaliseEmail(str(fd, "to"));
       if (!to) return failure("Enter an email address.", { to: "Not a valid email address" });
+      const notReady = campaignProblem(c);
+      if (notReady) return failure(`${notReady} Then save and send the test.`);
       const { html, text } = await renderCampaignEmail(c, to);
       const res = await buildProvider(await getSettingFresh("email")).send({ to: [to], subject: `[Test] ${c.subject}`, html, text, idempotencyKey: `campaign-test:${c.id}:${Date.now()}` });
       return res.ok ? { ok: true, message: `Test sent to ${to}. This saved version was used.`, at: Date.now() } : failure(res.error);
@@ -190,7 +266,8 @@ export async function startCampaignAction(_prev: ActionState, fd: FormData): Pro
     const c = await draftFor(str(fd, "id"));
     if (!c) return failure("Campaign not found.");
     if (c.status !== "draft") return failure("This campaign has already been started.");
-    if (!c.body.trim() || (c.channel === "email" && !c.subject.trim())) return failure("Save the message first.");
+    const notReady = campaignProblem(c);
+    if (notReady) return failure(notReady);
     const problem = await channelProblem(c.channel);
     if (problem) return failure(problem);
     const n = await startCampaign(c.id);

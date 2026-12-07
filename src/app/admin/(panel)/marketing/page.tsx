@@ -19,7 +19,7 @@ const STATUS = {
 export default async function Marketing() {
   const user = await requirePermission("marketing.view");
   const [emails, newsletterOnly, phones, emailProblem, smsProblem, campaigns] = await Promise.all([
-    emailAudience({ newsletter: true, contacts: true }),
+    emailAudience({ all: true, newsletter: true, contacts: true }),
     emailAudience({ newsletter: true, contacts: false }),
     smsAudience(),
     channelProblem("email"),
@@ -45,7 +45,7 @@ export default async function Marketing() {
           <p className="text-xs text-[#6b665e]">Can receive emails</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums">{emails.length}</p>
           <p className="text-xs text-[#8a847b]">
-            {newsletterOnly.length} newsletter subscriber(s) + uploaded contacts, without duplicates
+            {newsletterOnly.length} newsletter subscriber(s) + sign-up forms such as the Fan Club + uploaded contacts, without duplicates
           </p>
         </div>
         <div className="admin-card p-4">
