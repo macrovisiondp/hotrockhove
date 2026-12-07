@@ -21,7 +21,7 @@ export default async function Marketing() {
   const [emails, newsletterOnly, phones, emailProblem, smsProblem, campaigns] = await Promise.all([
     emailAudience({ all: true, newsletter: true, contacts: true }),
     emailAudience({ newsletter: true, contacts: false }),
-    smsAudience(),
+    smsAudience({ all: true, newsletter: false, contacts: true }),
     channelProblem("email"),
     channelProblem("sms"),
     db.select().from(t.marketingCampaigns).orderBy(desc(t.marketingCampaigns.createdAt)).limit(50),
@@ -51,7 +51,7 @@ export default async function Marketing() {
         <div className="admin-card p-4">
           <p className="text-xs text-[#6b665e]">Can receive texts</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums">{phones.length}</p>
-          <p className="text-xs text-[#8a847b]">Contacts with a mobile number</p>
+          <p className="text-xs text-[#8a847b]">Sign-up forms such as the Fan Club + contacts with a mobile number, without duplicates</p>
         </div>
         <div className="admin-card p-4 text-sm">
           <p className="flex items-center justify-between gap-2 py-0.5">
