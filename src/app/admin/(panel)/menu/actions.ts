@@ -9,6 +9,7 @@ import { audit } from "@/lib/audit";
 import { bool, failure, guarded, str, success, type ActionState } from "@/lib/actions";
 import { assertPermission } from "@/lib/session";
 import { invalidate } from "@/domain/content";
+import { menuSectionOf, type MenuSection } from "@/domain/menu-sections";
 import { parsePriceInput } from "@/domain/menu-import";
 
 const uuid = z.string().uuid();
@@ -23,16 +24,17 @@ export async function saveCategoryAction(_prev: ActionState, fd: FormData): Prom
     const note = str(fd, "note");
     const stamp = str(fd, "stamp");
     const status = str(fd, "status") === "draft" ? "draft" : "published";
+    const section = menuSectionOf(str(fd, "section"));
     if (!name || name.length > 80) return failure("Category name is required (max 80 characters).", { name: "Required" });
     if (note.length > 300) return failure("Note is too long.", { note: "Max 300 characters" });
     if (stamp.length > 30) return failure("Stamp is too long.", { stamp: "Max 30 characters, e.g. Coming Soon" });
 
     if (id) {
       if (!uuid.safeParse(id).success) return failure("Unknown category.");
-      await db.update(t.menuCategories).set({ name, note, stamp, status }).where(eq(t.menuCategories.id, id));
+      await db.update(t.menuCategories).set({ name, note, stamp, status, section }).where(eq(t.menuCategories.id, id));
     } else {
       const [last] = await db.select({ s: t.menuCategories.sortOrder }).from(t.menuCategories).orderBy(desc(t.menuCategories.sortOrder)).limit(1);
-      await db.insert(t.menuCategories).values({ name, note, stamp, status, sortOrder: (last?.s ?? 0) + 10 });
+      await db.insert(t.menuCategories).values({ name, note, stamp, status, section, sortOrder: (last?.s ?? 0) + 10 });
     }
     invalidate("menu");
     await audit("menu.category_save", { actorUserId: user.id, entityType: "menu_category", entityId: id || undefined, metadata: { name } });
@@ -54,12 +56,17 @@ export async function deleteCategoryAction(_prev: ActionState, fd: FormData): Pr
   });
 }
 
-/** Swap sort order with the neighbouring row. */
-async function swap(table: typeof t.menuCategories | typeof t.menuItems, id: string, dir: "up" | "down", scope?: { categoryId: string }) {
+/** Swap sort order with the neighbouring row (items within their category, categories within Food or Drinks). */
+async function swap(table: typeof t.menuCategories | typeof t.menuItems, id: string, dir: "up" | "down", scope?: { categoryId: string } | { section: MenuSection }) {
   const row = await db.select({ id: table.id, sortOrder: table.sortOrder }).from(table).where(eq(table.id, id)).limit(1);
   if (!row[0]) return;
   const cond = dir === "up" ? lt(table.sortOrder, row[0].sortOrder) : gt(table.sortOrder, row[0].sortOrder);
-  const scoped = scope && "categoryId" in table ? and(cond, eq((table as typeof t.menuItems).categoryId, scope.categoryId)) : cond;
+  const scoped =
+    scope && "categoryId" in scope
+      ? and(cond, eq(t.menuItems.categoryId, scope.categoryId))
+      : scope && "section" in scope
+        ? and(cond, eq(t.menuCategories.section, scope.section))
+        : cond;
   const [other] = await db
     .select({ id: table.id, sortOrder: table.sortOrder })
     .from(table)
@@ -76,7 +83,9 @@ export async function moveCategoryAction(_prev: ActionState, fd: FormData): Prom
     await assertPermission("menu.edit");
     const id = str(fd, "id");
     if (!uuid.safeParse(id).success) return failure("Unknown category.");
-    await swap(t.menuCategories, id, str(fd, "dir") === "up" ? "up" : "down");
+    const cat = await db.query.menuCategories.findFirst({ where: eq(t.menuCategories.id, id), columns: { section: true } });
+    if (!cat) return failure("Unknown category.");
+    await swap(t.menuCategories, id, str(fd, "dir") === "up" ? "up" : "down", { section: cat.section });
     invalidate("menu");
     return success("Moved.");
   });
@@ -91,9 +100,11 @@ export async function saveItemAction(_prev: ActionState, fd: FormData): Promise<
     const categoryId = str(fd, "categoryId");
     const name = str(fd, "name");
     const description = str(fd, "description");
+    const groupLabel = str(fd, "groupLabel");
     const errors: Record<string, string> = {};
     if (!name || name.length > 120) errors.name = "Name is required (max 120 characters).";
     if (description.length > 1000) errors.description = "Max 1000 characters.";
+    if (groupLabel.length > 60) errors.groupLabel = "Max 60 characters.";
     if (!uuid.safeParse(categoryId).success) errors.categoryId = "Choose a category.";
 
     // Up to three price rows: optional label + price.
@@ -121,6 +132,7 @@ export async function saveItemAction(_prev: ActionState, fd: FormData): Promise<
       categoryId,
       name,
       description,
+      groupLabel,
       prices: prices.length ? prices : [{ label: null, amountPence: null }],
       featured: bool(fd, "featured"),
       available: bool(fd, "available"),

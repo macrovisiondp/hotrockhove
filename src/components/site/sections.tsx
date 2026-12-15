@@ -2,7 +2,9 @@ import { anchorFor } from "@/domain/qr";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, MapPin } from "@phosphor-icons/react/dist/ssr";
+import { Fragment } from "react";
 import type { PublicMedia, PublicMenuCategory } from "@/domain/content";
+import { MENU_SECTIONS } from "@/domain/menu-sections";
 import type { FormField } from "@/domain/forms/fields";
 import type { BookTarget } from "@/domain/links";
 import { resolveHref } from "@/domain/links";
@@ -344,10 +346,20 @@ function FullMenu({ s, ctx, first }: { s: SectionOf<"menu">; ctx: SectionContext
         <p className="text-stone">The menu is being updated. Please call us for today&apos;s dishes.</p>
       ) : (
         <>
-          <MenuNav categories={ctx.menu.map((c) => ({ id: c.id, name: c.name }))} />
+          <MenuNav
+            categories={ctx.menu.map((c) => ({ id: c.id, name: c.name, section: c.section }))}
+            sections={MENU_SECTIONS.filter((sec) => ctx.menu.some((c) => c.section === sec.id))}
+          />
           <div className="mt-4">
-            {ctx.menu.map((c) => (
-              <section key={c.id} id={`cat-${c.id}`} aria-labelledby={`cat-h-${c.id}`} className="scroll-mt-[150px] border-b border-ink-800 py-14 last:border-b-0 lg:py-20">
+            {ctx.menu.map((c, ci) => (
+              <Fragment key={c.id}>
+                {/* "Food" / "Drinks" heading before the first category of each part of the menu. */}
+                {(ci === 0 || ctx.menu[ci - 1].section !== c.section) && (
+                  <h2 id={`menu-${c.section}`} className="display scroll-mt-[150px] pt-14 text-4xl text-bone sm:text-5xl lg:pt-20">
+                    {MENU_SECTIONS.find((sec) => sec.id === c.section)!.label}
+                  </h2>
+                )}
+              <section id={`cat-${c.id}`} aria-labelledby={`cat-h-${c.id}`} className="scroll-mt-[150px] border-b border-ink-800 py-14 last:border-b-0 lg:py-20">
                 <div className="grid gap-10 lg:grid-cols-[minmax(0,300px)_1fr] lg:gap-16">
                   <div>
                     {/* A stamped category (e.g. "Coming Soon", set in the admin) gets a red rubber-stamp label
@@ -368,20 +380,29 @@ function FullMenu({ s, ctx, first }: { s: SectionOf<"menu">; ctx: SectionContext
                     {c.note && <p className="mt-3 text-[0.95rem] leading-relaxed text-stone">{c.note}</p>}
                   </div>
                   <div className="grid gap-x-14 gap-y-9 md:grid-cols-2">
-                    {c.items.map((i) => (
-                      // Anchor for QR codes and links straight to one item (admin → QR codes).
-                      <div key={i.id} id={anchorFor.menuItem(i.id)} className="scroll-mt-[150px]">
-                        <PriceRow
-                          name={i.name}
-                          price={i.priceText}
-                          description={i.description}
-                          image={i.imageId ? ctx.media.get(i.imageId) : undefined}
-                        />
-                      </div>
+                    {c.items.map((i, ii) => (
+                      <Fragment key={i.id}>
+                        {/* Small heading inside a category, e.g. "Gin" within Spirits. */}
+                        {i.group && (ii === 0 || c.items[ii - 1].group !== i.group) && (
+                          <h4 className={`text-xs font-semibold uppercase tracking-[0.22em] text-bronze md:col-span-2 ${ii > 0 ? "mt-6 border-t border-ink-800 pt-8" : ""}`}>
+                            {i.group}
+                          </h4>
+                        )}
+                        {/* Anchor for QR codes and links straight to one item (admin → QR codes). */}
+                        <div id={anchorFor.menuItem(i.id)} className="scroll-mt-[150px]">
+                          <PriceRow
+                            name={i.name}
+                            price={i.priceText}
+                            description={i.description}
+                            image={i.imageId ? ctx.media.get(i.imageId) : undefined}
+                          />
+                        </div>
+                      </Fragment>
                     ))}
                   </div>
                 </div>
               </section>
+              </Fragment>
             ))}
           </div>
           <p className="mt-10 max-w-[70ch] text-sm leading-relaxed text-mute">

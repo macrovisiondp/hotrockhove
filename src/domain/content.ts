@@ -4,6 +4,7 @@ import { revalidateTag, unstable_cache } from "next/cache";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db, t } from "@/db";
 import type { MenuPrice } from "@/db/schema";
+import { menuSectionOf, type MenuSection } from "./menu-sections";
 import { viaCdn } from "@/lib/media-cdn";
 import { parseSections, type Section } from "./sections";
 
@@ -146,9 +147,11 @@ export type PublicMenuItem = {
   priceText: string;
   imageId: string | null;
   featured: boolean;
+  /** Small heading inside the category ("Gin" within Spirits); empty for none. */
+  group: string;
 };
-/** stamp: optional red stamp across the heading, e.g. "Coming Soon". */
-export type PublicMenuCategory = { id: string; name: string; note: string; stamp: string; items: PublicMenuItem[] };
+/** stamp: optional red stamp across the heading, e.g. "Coming Soon". section: Food or Drinks. */
+export type PublicMenuCategory = { id: string; name: string; note: string; stamp: string; section: MenuSection; items: PublicMenuItem[] };
 
 /** "£10.99", "330ml £3.00 · 750ml £4.50"; falls back to the exact source text when a price couldn't be read. */
 export function formatPrices(prices: MenuPrice[], sourcePriceText: string): string {
@@ -157,6 +160,23 @@ export function formatPrices(prices: MenuPrice[], sourcePriceText: string): stri
   // Unlabelled sizes (e.g. "£6.50 / £24.95"): the measures are given in the category note, like a printed menu.
   if (prices.length > 1 && prices.every((p) => !p.label)) return prices.map(money).join(" / ");
   return prices.map((p) => `${p.label ? `${p.label} ` : ""}${money(p)}`).join(" · ");
+}
+
+/**
+ * Keep items with the same group label together, in order of each group's first item,
+ * so a group heading is shown once even if items were added out of order.
+ */
+export function groupItems<T extends { group: string }>(items: T[]): T[] {
+  const order: string[] = [];
+  const byGroup = new Map<string, T[]>();
+  for (const i of items) {
+    if (!byGroup.has(i.group)) {
+      byGroup.set(i.group, []);
+      order.push(i.group);
+    }
+    byGroup.get(i.group)!.push(i);
+  }
+  return order.flatMap((g) => byGroup.get(g)!);
 }
 
 export const getMenu = unstable_cache(
@@ -177,18 +197,24 @@ export const getMenu = unstable_cache(
         name: c.name,
         note: c.note,
         stamp: c.stamp,
-        items: items
-          .filter((i) => i.categoryId === c.id)
-          .map((i) => ({
-            id: i.id,
-            name: i.name,
-            description: i.description,
-            priceText: formatPrices(i.prices, i.sourcePriceText),
-            imageId: i.imageId,
-            featured: i.featured,
-          })),
+        section: menuSectionOf(c.section),
+        items: groupItems(
+          items
+            .filter((i) => i.categoryId === c.id)
+            .map((i) => ({
+              id: i.id,
+              name: i.name,
+              description: i.description,
+              priceText: formatPrices(i.prices, i.sourcePriceText),
+              imageId: i.imageId,
+              featured: i.featured,
+              group: i.groupLabel.trim(),
+            })),
+        ),
       }))
-      .filter((c) => c.items.length > 0);
+      .filter((c) => c.items.length > 0)
+      // Food first, then Drinks; the admin order is kept within each.
+      .sort((a, b) => (a.section === b.section ? 0 : a.section === "food" ? -1 : 1));
   },
   ["menu"],
   { tags: [TAGS.menu] },

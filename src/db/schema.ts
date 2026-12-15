@@ -247,6 +247,8 @@ export const menuCategories = pgTable("menu_categories", {
   note: text("note").notNull().default(""),
   /** Optional red stamp across the heading, e.g. "Coming Soon". Empty = no stamp. */
   stamp: text("stamp").notNull().default(""),
+  /** Which part of the menu the category belongs to: the Food or the Drinks section. */
+  section: text("section").$type<"food" | "drinks">().notNull().default("food"),
   sortOrder: integer("sort_order").notNull().default(0),
   status: publishStatus("status").notNull().default("published"),
   ...timestamps,
@@ -268,6 +270,8 @@ export const menuItems = pgTable(
       .references(() => menuCategories.id, { onDelete: "restrict" }),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    /** Optional small heading inside the category, e.g. "Gin" within Spirits. Items with the same label are shown together. */
+    groupLabel: text("group_label").notNull().default(""),
     prices: jsonb("prices").$type<MenuPrice[]>().notNull().default([]),
     /** Exact price text from the WordPress page. Shown when a price could not be parsed. */
     sourcePriceText: text("source_price_text").notNull().default(""),
