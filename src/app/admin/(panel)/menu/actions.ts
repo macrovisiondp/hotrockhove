@@ -24,7 +24,9 @@ export async function saveCategoryAction(_prev: ActionState, fd: FormData): Prom
     const note = str(fd, "note");
     const stamp = str(fd, "stamp");
     const status = str(fd, "status") === "draft" ? "draft" : "published";
-    const section = menuSectionOf(str(fd, "section"));
+    // A form without the field keeps the category where it is (never silently moves it to Food).
+    const sectionField = fd.get("section");
+    const section = sectionField === null ? undefined : menuSectionOf(sectionField);
     if (!name || name.length > 80) return failure("Category name is required (max 80 characters).", { name: "Required" });
     if (note.length > 300) return failure("Note is too long.", { note: "Max 300 characters" });
     if (stamp.length > 30) return failure("Stamp is too long.", { stamp: "Max 30 characters, e.g. Coming Soon" });

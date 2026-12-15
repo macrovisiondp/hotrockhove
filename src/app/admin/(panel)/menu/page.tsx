@@ -128,6 +128,7 @@ export default async function MenuAdmin({ searchParams }: PageProps<"/admin/menu
                         <TextInput name="note" label="Note under the heading" defaultValue={c.note} />
                         <TextInput name="stamp" label="Stamp (optional)" defaultValue={c.stamp} maxLength={30} placeholder="e.g. Coming Soon" hint="Shown as a red stamp across the heading. Leave empty for none." />
                         <Select name="status" label="Visibility" defaultValue={c.status} options={[{ value: "published", label: "Shown" }, { value: "draft", label: "Hidden" }]} />
+                        <Select name="section" label="Part of the menu" defaultValue={c.section} options={MENU_SECTIONS.map((m) => ({ value: m.id, label: m.label }))} />
                         
                       </div>
                     </ActionForm>
