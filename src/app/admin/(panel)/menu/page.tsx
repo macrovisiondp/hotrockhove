@@ -1,8 +1,10 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { asc, ne } from "drizzle-orm";
 import { ArrowDown, ArrowUp, Flag } from "@phosphor-icons/react/dist/ssr";
 import { db, t } from "@/db";
 import { formatPrices } from "@/domain/content";
+import { MENU_SECTIONS } from "@/domain/menu-sections";
 import { can } from "@/lib/rbac";
 import { requirePermission } from "@/lib/session";
 import { ActionForm, ConfirmButton, InlineAction, Select, TextInput } from "@/components/admin/form";
@@ -23,6 +25,8 @@ export default async function MenuAdmin({ searchParams }: PageProps<"/admin/menu
     db.select().from(t.menuItems).orderBy(asc(t.menuItems.sortOrder)),
     db.select({ id: t.menuItems.id }).from(t.menuItems).where(ne(t.menuItems.reviewNote, "")),
   ]);
+  // Food first, then Drinks, as on the website; the order is kept within each (sort is stable).
+  cats.sort((a, b) => (a.section === b.section ? 0 : a.section === "drinks" ? 1 : -1));
 
   return (
     <>
@@ -55,10 +59,13 @@ export default async function MenuAdmin({ searchParams }: PageProps<"/admin/menu
 
       <div className="space-y-5">
         {cats.map((c, ci) => {
+          const sectionStart = !flaggedOnly && (ci === 0 || cats[ci - 1].section !== c.section);
           const list = items.filter((i) => i.categoryId === c.id && (!flaggedOnly || i.reviewNote));
           if (flaggedOnly && list.length === 0) return null;
           return (
-            <Card key={c.id}>
+            <Fragment key={c.id}>
+            {sectionStart && <h2 className="pt-2 text-lg font-semibold">{MENU_SECTIONS.find((m) => m.id === c.section)?.label ?? "Food"}</h2>}
+            <Card>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-base font-semibold">
@@ -81,6 +88,7 @@ export default async function MenuAdmin({ searchParams }: PageProps<"/admin/menu
                       <Link href={`/admin/menu/items/${i.id}`} className="text-sm font-medium hover:underline">
                         {i.name}
                       </Link>
+                      {i.groupLabel && <span className="ml-2 text-xs text-[#78736b]">{i.groupLabel}</span>}
                       <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
                         {i.featured && <Badge tone="info">Featured</Badge>}
                         {!i.available && <Badge tone="warn">Unavailable</Badge>}
@@ -115,11 +123,12 @@ export default async function MenuAdmin({ searchParams }: PageProps<"/admin/menu
                   <div className="mt-3">
                     <ActionForm action={saveCategoryAction} compact submitLabel="Save category">
                       <input type="hidden" name="id" value={c.id} />
-                      <div className="grid gap-3 md:grid-cols-[1fr_2fr_160px]">
+                      <div className="grid gap-3 md:grid-cols-[1fr_2fr_160px_160px]">
                         <TextInput name="name" label="Name" defaultValue={c.name} required />
                         <TextInput name="note" label="Note under the heading" defaultValue={c.note} />
                         <TextInput name="stamp" label="Stamp (optional)" defaultValue={c.stamp} maxLength={30} placeholder="e.g. Coming Soon" hint="Shown as a red stamp across the heading. Leave empty for none." />
                         <Select name="status" label="Visibility" defaultValue={c.status} options={[{ value: "published", label: "Shown" }, { value: "draft", label: "Hidden" }]} />
+                        
                       </div>
                     </ActionForm>
                     {canDelete && (
@@ -132,15 +141,17 @@ export default async function MenuAdmin({ searchParams }: PageProps<"/admin/menu
               )}
               <span className="sr-only">Category {ci + 1}</span>
             </Card>
+            </Fragment>
           );
         })}
 
         {canEdit && !flaggedOnly && (
           <Card title="Add a category">
             <ActionForm action={saveCategoryAction} compact submitLabel="Add category" resetOnSuccess showCancel={false}>
-              <div className="grid gap-3 md:grid-cols-[1fr_2fr]">
+              <div className="grid gap-3 md:grid-cols-[1fr_2fr_160px]">
                 <TextInput name="name" label="Name" required />
                 <TextInput name="note" label="Note under the heading" />
+                <Select name="section" label="Part of the menu" defaultValue="food" options={MENU_SECTIONS.map((m) => ({ value: m.id, label: m.label }))} />
               </div>
             </ActionForm>
           </Card>

@@ -58,6 +58,15 @@ export default async function MenuItemPage({ params, searchParams }: PageProps<"
               options={cats.map((c) => ({ value: c.id, label: c.name }))}
             />
           </div>
+          <TextInput
+            name="groupLabel"
+            label="Group within the category (optional)"
+            defaultValue={item?.groupLabel}
+            maxLength={60}
+            placeholder="e.g. Gin"
+            hint="Shown as a small heading inside the category, e.g. Gin, Vodka or Rum within Spirits. Items with the same group are shown together. Leave empty for none."
+            wrapClass="mt-4"
+          />
           <TextArea name="description" label="Description" defaultValue={item?.description} rows={3} maxLength={1000} wrapClass="mt-4" />
         </Card>
 

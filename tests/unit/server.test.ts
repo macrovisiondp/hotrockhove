@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 
 import { decryptSecret, encryptSecret, isEncrypted } from "../../src/lib/crypto";
 import { DEFAULTS, formatTime, groupHours, maskSecret, mergeSecret, validateSetting } from "../../src/lib/settings";
-import { formatPrices, matchRedirect, normalisePath } from "../../src/domain/content";
+import { formatPrices, groupItems, matchRedirect, normalisePath } from "../../src/domain/content";
+import { menuSectionOf } from "../../src/domain/menu-sections";
 import { emailConfigIssues } from "../../src/lib/email/providers";
 import { escapeHtml, layout } from "../../src/lib/email/templates";
 
@@ -256,4 +257,28 @@ test("marketing email: button and unsubscribe links are https-only and escaped",
   assert.ok(ok.text.includes("Unsubscribe: https://x.example/unsubscribe?t=abc"));
   const bad = layout({ brandName: "H", heading: "x", paragraphs: [], cta: { label: "Go", url: "javascript:alert(1)" }, unsubscribeUrl: "http://insecure" });
   assert.ok(!bad.html.includes("javascript:") && !bad.html.includes("http://insecure"));
+});
+
+test("menu: items with the same group label are kept together, in order of first appearance", () => {
+  const items = [
+    { name: "Gordon's", group: "Gin" },
+    { name: "Smirnoff", group: "Vodka" },
+    { name: "Hendrick's", group: "Gin" },
+    { name: "Bacardi", group: "Rum" },
+    { name: "Grey Goose", group: "Vodka" },
+  ];
+  assert.deepEqual(
+    groupItems(items).map((i) => i.name),
+    ["Gordon's", "Hendrick's", "Smirnoff", "Grey Goose", "Bacardi"],
+  );
+  // No labels: order unchanged.
+  const plain = [{ name: "a", group: "" }, { name: "b", group: "" }];
+  assert.deepEqual(groupItems(plain), plain);
+});
+
+test("menu: anything other than drinks counts as food", () => {
+  assert.equal(menuSectionOf("drinks"), "drinks");
+  assert.equal(menuSectionOf("food"), "food");
+  assert.equal(menuSectionOf(""), "food");
+  assert.equal(menuSectionOf("DRINKS; drop table"), "food");
 });
